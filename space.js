@@ -426,6 +426,8 @@ class Weapon {
 	}
 }
 
+// explosions used to move once per object on screen, about 8 times per frame
+const EXPLOSION_SPEED = 8;
 class Explosion {
 	constructor(x, y, r, velocity) {
 		this.x = x;
@@ -447,9 +449,9 @@ class Explosion {
 	}
 
 	move() {
-		this.x = this.x + this.velocity.x * dt;
-		this.y = this.y + this.velocity.y * dt;
-		this.exAlpha -= 0.002 * dt;
+		this.x = this.x + this.velocity.x * EXPLOSION_SPEED * dt;
+		this.y = this.y + this.velocity.y * EXPLOSION_SPEED * dt;
+		this.exAlpha -= 0.002 * EXPLOSION_SPEED * dt;
 	}
 
 	draw() {
@@ -856,6 +858,7 @@ function reset() {
 	levelTime = 0;
 	spawnTime = 0;
 	lastFrameTime = null;
+	resetBombs();
 	submitBtn.style.display = "inline";
 }
 
@@ -1041,19 +1044,19 @@ function updateCanvas(now) {
 					weapon.dead = true;
 				}
 			});
-			explosionArr.forEach((explosion) => {
-				explosion.draw();
-			});
 		});
 
 		if (endbossHits >= 10) {
-			for (let i = 0; i <= 10; i++) {
-				explosionArr.push(
-					new Explosion(boss.x + boss.w / 2, boss.y + boss.h / 2, 3, {
-						x: Math.random() - 0.5,
-						y: Math.random() - 0.5,
-					})
-				);
+			// the boss keeps burning until winGame, about 30 bursts per second
+			if (Math.random() < dt / 2) {
+				for (let i = 0; i <= 10; i++) {
+					explosionArr.push(
+						new Explosion(boss.x + boss.w / 2, boss.y + boss.h / 2, 3, {
+							x: Math.random() - 0.5,
+							y: Math.random() - 0.5,
+						})
+					);
+				}
 			}
 			objectArray = [];
 			// this block runs every frame from now on, so schedule the win only once
@@ -1069,9 +1072,6 @@ function updateCanvas(now) {
 				}, 3500);
 			}
 		}
-		explosionArr.forEach((explosion) => {
-			explosion.draw();
-		});
 	});
 
 	// object - spaceship collisions
@@ -1139,11 +1139,15 @@ function updateCanvas(now) {
 			}
 		});
 
-		explosionArr.forEach((explosion) => {
-			explosion.draw();
-		});
-
 		object.score();
+	});
+
+	updateBombs();
+
+	// draw explosions once per frame, so their speed doesn't depend on how many
+	// objects are on screen
+	explosionArr.forEach((explosion) => {
+		explosion.draw();
 	});
 
 	displayStats();
