@@ -22,6 +22,8 @@ const startPage = document.querySelector("#startScreen");
 const pickShip = document.querySelector("#pickShip");
 const howToPlay = document.querySelector("#howToPlay");
 const highScores = document.querySelector("#highScores");
+const credits = document.querySelector("#credits");
+const creditsBtn = document.querySelector(".creditsBtn");
 
 // canvas size
 canvas.width = window.innerWidth;
@@ -69,7 +71,6 @@ endboss.src = "./img/endboss.png";
 const spaceshipLaser = new Audio("./sounds/spaceLaser.wav");
 const enemyLaser = new Audio("./sounds/enemyLaser.wav");
 const hit = new Audio("./sounds/hit.wav");
-/* const startSong = new Audio('./sounds/impMarSong.mp3'); */
 const gameMusic1 = new Audio("./sounds/colossus1.mp3");
 const gameMusic2 = new Audio("./sounds/colossus2.mp3");
 
@@ -84,16 +85,20 @@ startBtn.onclick = () => {
 };
 
 howToPlayBtn.onclick = () => {
-	setActive(howToPlay, pickShip, title, highScores);
+	setActive(howToPlay, pickShip, title, highScores, credits);
 };
 
 pickShipBtn.onclick = () => {
-	setActive(pickShip, highScores, howToPlay, title, highScoreList, highScores);
+	setActive(pickShip, highScores, howToPlay, title, highScoreList, credits);
+};
+
+creditsBtn.onclick = () => {
+	setActive(credits, howToPlay, pickShip, title, highScores);
 };
 
 showHighScore.onclick = () => {
 	setActive(highScoreList);
-	setActive(highScores, howToPlay, pickShip, title, startScreen);
+	setActive(highScores, howToPlay, pickShip, title, startScreen, credits);
 	createTop3(highScoreList, highscoreArr);
 };
 
