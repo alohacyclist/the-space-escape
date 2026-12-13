@@ -81,7 +81,8 @@ function detonateBomb(x, y) {
 		) {
 			explodeAt(object.centerX(), object.centerY());
 			object.dead = true;
-			score += 50;
+			// shooting objects costs points in levels 1-2, so the bomb gives none there
+			if (level > 2) score += 50;
 		}
 	});
 	enemyArr.forEach((enemyWeapon) => {
