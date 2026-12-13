@@ -201,28 +201,24 @@ const background = {
 	img: backgroundImg,
 	y: 0,
 	speed: 1.3,
+	tileHeight: function () {
+		return this.img.height * scaleToFit(this.img);
+	},
 	move: function () {
-		this.y += this.speed * dt;
-		this.y %= canvas.height;
+		// wrap at the tile height, so the next tile lines up without a jump
+		this.y = (this.y + this.speed * dt) % this.tileHeight();
 	},
 	draw: function () {
+		if (!this.img.naturalWidth) return;
 		this.move();
-		let factor = scaleToFit(this.img);
-		this.speed < 0
-			? ctx.drawImage(
-					this.img,
-					0,
-					this.y + canvas.height,
-					this.img.width * factor,
-					this.img.height * factor
-			  )
-			: ctx.drawImage(
-					this.img,
-					0,
-					this.y - canvas.height,
-					this.img.width * factor,
-					this.img.height * factor
-			  );
+		const w = this.img.width * scaleToFit(this.img);
+		const h = this.tileHeight();
+		// stack tiles from above the top edge down to the bottom edge, so the
+		// sky never shows an empty gap while it scrolls
+		const offset = ((this.y % h) + h) % h;
+		for (let y = offset - h; y < canvas.height; y += h) {
+			ctx.drawImage(this.img, 0, y, w, h);
+		}
 	},
 };
 
