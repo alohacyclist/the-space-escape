@@ -105,7 +105,8 @@ button:hover {
 	}
 }
 
-#howToPlay {
+#howToPlay,
+#credits {
 	display: none;
 	position: relative;
 	flex-direction: column;
@@ -119,6 +120,10 @@ button:hover {
 .instructions {
 	display: flex;
 	flex-direction: column;
+}
+
+#credits a {
+	color: #fff;
 }
 
 .btn_row {
