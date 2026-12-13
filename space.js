@@ -22,6 +22,8 @@ const startPage = document.querySelector("#startScreen");
 const pickShip = document.querySelector("#pickShip");
 const howToPlay = document.querySelector("#howToPlay");
 const highScores = document.querySelector("#highScores");
+const credits = document.querySelector("#credits");
+const creditsBtn = document.querySelector(".creditsBtn");
 
 // canvas size
 canvas.width = window.innerWidth;
@@ -69,7 +71,6 @@ endboss.src = "./img/endboss.png";
 const spaceshipLaser = new Audio("./sounds/spaceLaser.wav");
 const enemyLaser = new Audio("./sounds/enemyLaser.wav");
 const hit = new Audio("./sounds/hit.wav");
-/* const startSong = new Audio('./sounds/impMarSong.mp3'); */
 const gameMusic1 = new Audio("./sounds/colossus1.mp3");
 const gameMusic2 = new Audio("./sounds/colossus2.mp3");
 
@@ -80,20 +81,23 @@ function setActive(element, ...elementsToDeactivate) {
 
 startBtn.onclick = () => {
 	startGame();
-	setActive(null, howToPlay, pickShip, title, highScores);
 };
 
 howToPlayBtn.onclick = () => {
-	setActive(howToPlay, pickShip, title, highScores);
+	setActive(howToPlay, pickShip, title, highScores, credits);
 };
 
 pickShipBtn.onclick = () => {
-	setActive(pickShip, highScores, howToPlay, title, highScoreList, highScores);
+	setActive(pickShip, highScores, howToPlay, title, highScoreList, credits);
+};
+
+creditsBtn.onclick = () => {
+	setActive(credits, howToPlay, pickShip, title, highScores);
 };
 
 showHighScore.onclick = () => {
 	setActive(highScoreList);
-	setActive(highScores, howToPlay, pickShip, title, startScreen);
+	setActive(highScores, howToPlay, pickShip, title, startScreen, credits);
 	createTop3(highScoreList, highscoreArr);
 };
 
@@ -124,8 +128,8 @@ let textAlpha = 1;
 let scoreName = "";
 let newLevel = false;
 let winLevel = false;
+let won = false;
 let endbossHits = 0;
-let updates = 0;
 let level = 1;
 let difficulty = 100;
 let shield = 200;
@@ -142,8 +146,18 @@ const highscoreArr = JSON.parse(localStorage.getItem("highscores")) || [];
 let spaceshipWeaponColor = "rgb(73, 253, 84)";
 let enemyWeaponColor = "rgb(255, 20, 247)";
 
+// time based movement: all speeds were tuned at 60 frames per second,
+// so dt is 1 at 60 Hz, 0.5 at 120 Hz and 2 at 30 Hz
+const FRAME_MS = 1000 / 60;
+const MAX_DT = 3; // caps the jump after the tab was in the background
+const LEVEL_MS = 1300 * FRAME_MS;
+let dt = 1;
+let lastFrameTime = null;
+let levelTime = 0;
+let spawnTime = 0;
+
 // display game statistics
-function dispalyStats() {
+function displayStats() {
 	let gradient = ctx.createLinearGradient(30, 30, 200, 0);
 	gradient.addColorStop(0, "rgb(207, 0, 15)");
 	gradient.addColorStop(0.6, "rgb(255, 240, 0)");
@@ -158,21 +172,15 @@ function dispalyStats() {
 	ctx.fillStyle = "white";
 	ctx.fillText("Shield", 20, 35);
 	ctx.fillText(`Score: ${score}`, canvas.width / 2 - 40, 35);
-	if (highscoreArr[0] != undefined) {
-		ctx.fillText(
-			`Highscore: ${highscoreArr[0].playerScore}`,
-			canvas.width - 280,
-			35
-		);
-		if (score > highscoreArr[0].playerScore) {
-			highscoreArr[0].playerScore = score;
-		}
-	} else {
-		ctx.fillText(`Highscore: ${score}`, canvas.width - 280, 35);
-	}
+	// highscoreArr is only sorted when the list is shown, so search the best entry
+	const best = highscoreArr.reduce(
+		(max, entry) => Math.max(max, entry.playerScore),
+		score
+	);
+	ctx.fillText(`Highscore: ${best}`, canvas.width - 280, 35);
 	if (newLevel) {
 		ctx.save();
-		textAlpha -= 0.0075;
+		textAlpha -= 0.0075 * dt;
 		(ctx.font = "60px Arial"),
 			(ctx.fillStyle = `rgba(255, 255, 255, ${textAlpha})`);
 		ctx.fillText(
@@ -194,7 +202,7 @@ const background = {
 	y: 0,
 	speed: 1.3,
 	move: function () {
-		this.y += this.speed;
+		this.y += this.speed * dt;
 		this.y %= canvas.height;
 	},
 	draw: function () {
@@ -296,49 +304,52 @@ class Objects {
 	}
 
 	move() {
-		this.a++;
+		this.a += dt;
 		if (this.type === "airplane") {
-			this.x += this.velocity;
+			this.x += this.velocity * dt;
 		} else if (this.type === "asteroid" || this.type === "enemy") {
-			this.y += this.velocity;
+			this.y += this.velocity * dt;
 		} else if (this.type === "asteroid2") {
-			this.x += this.velocity;
+			this.x += this.velocity * dt;
 		} else if (this.type === "asteroid3") {
-			this.y -= this.velocity;
+			this.y -= this.velocity * dt;
 		} else if (this.type === "endboss") {
-			this.y += this.velocity;
-			if ((this.y = 150)) (this.x += this.velocity), (this.y = 150);
-			if (this.x + this.w > canvas.width)
-				(this.velocity = calcRandomNum(-1, -5)), (this.y = 150);
-			if (this.x + this.w < 0)
-				(this.velocity = calcRandomNum(1, 5)), (this.y = 150);
+			// fly in from the top, then move sideways between the screen edges
+			if (this.y < 150) {
+				this.y = Math.min(150, this.y + dt);
+			} else {
+				this.x += this.velocity * dt;
+				if (this.x + this.w > canvas.width) this.velocity = calcRandomNum(-1, -5);
+				if (this.x < 0) this.velocity = calcRandomNum(1, 5);
+			}
 		}
 	}
 
 	shoot() {
 		let angle = Math.atan2(
-			spaceship.y + spaceship.h / 2 - (this.y + this.h / 2),
-			spaceship.x + spaceship.w / 2 - (this.x + this.w / 2)
+			spaceship.y + spaceship.h / 2 - this.centerY(),
+			spaceship.x + spaceship.w / 2 - this.centerX()
 		);
 		let speed = {
 			x: Math.cos(angle) * 6,
 			y: Math.sin(angle) * 6,
 		};
 
-		if (updates % calcRandomNum(35, 100) === 0 && level < 9) {
+		// on average one shot every 35 to 100 (later 25 to 60) frames at 60 Hz
+		if (Math.random() < dt / calcRandomNum(35, 100) && level < 9) {
 			const enemyWeapon = new Weapon(
-				this.x + this.w / 2,
-				this.y + this.h / 2,
+				this.centerX(),
+				this.centerY(),
 				3,
 				speed,
 				enemyWeaponColor
 			);
 			enemyArr.push(enemyWeapon);
 			enemyLaser.play();
-		} else if (updates % calcRandomNum(25, 60) === 0 && level <= 10) {
+		} else if (Math.random() < dt / calcRandomNum(25, 60) && level <= 10) {
 			const enemyWeapon = new Weapon(
-				this.x + this.w / 2,
-				this.y + this.h / 2,
+				this.centerX(),
+				this.centerY(),
 				3,
 				speed,
 				enemyWeaponColor
@@ -348,14 +359,27 @@ class Objects {
 		}
 	}
 
-	draw() {
-		this.move();
-		if (
+	// rotating objects are drawn around x, y, the others from x, y as top left corner
+	isRotating() {
+		return (
 			this.type === "asteroid" ||
 			this.type === "asteroid2" ||
 			this.type === "asteroid3" ||
 			this.type === "enemy"
-		) {
+		);
+	}
+
+	centerX() {
+		return this.isRotating() ? this.x : this.x + this.w / 2;
+	}
+
+	centerY() {
+		return this.isRotating() ? this.y : this.y + this.h / 2;
+	}
+
+	draw() {
+		this.move();
+		if (this.isRotating()) {
 			ctx.save();
 			ctx.translate(this.x, this.y);
 			ctx.rotate((this.a * Math.PI) / 360);
@@ -378,9 +402,9 @@ class Weapon {
 	}
 
 	move() {
-		this.x = this.x + this.velocity.x;
-		this.y = this.y + this.velocity.y;
-		this.alpha -= 0.008;
+		this.x = this.x + this.velocity.x * dt;
+		this.y = this.y + this.velocity.y * dt;
+		this.alpha -= 0.008 * dt;
 	}
 
 	draw() {
@@ -399,7 +423,7 @@ class Weapon {
 		ctx.save();
 		ctx.globalAlpha = this.alpha;
 		ctx.beginPath();
-		ctx.arc(this.x, this.y, (this.r += 0.15), 0, Math.PI * 2, false);
+		ctx.arc(this.x, this.y, (this.r += 0.15 * dt), 0, Math.PI * 2, false);
 		ctx.fillStyle = this.color;
 		ctx.fill();
 		ctx.restore();
@@ -427,9 +451,9 @@ class Explosion {
 	}
 
 	move() {
-		this.x = this.x + this.velocity.x;
-		this.y = this.y + this.velocity.y;
-		this.exAlpha -= 0.002;
+		this.x = this.x + this.velocity.x * dt;
+		this.y = this.y + this.velocity.y * dt;
+		this.exAlpha -= 0.002 * dt;
 	}
 
 	draw() {
@@ -445,8 +469,18 @@ class Explosion {
 }
 
 // Level logic
+// true once per spawn interval: "difficulty" frames, 50 more in level 9
+function spawnDue() {
+	const interval = (level == 9 ? difficulty + 50 : difficulty) * FRAME_MS;
+	spawnTime += dt * FRAME_MS;
+	if (spawnTime < interval) return false;
+	spawnTime -= interval;
+	return true;
+}
+
 function createObjects() {
-	if (updates % difficulty === 0 && level == 1) {
+	if (!spawnDue()) return;
+	if (level == 1) {
 		objectArray.push(
 			new Objects(
 				0 - 180,
@@ -458,7 +492,7 @@ function createObjects() {
 				airplaneL
 			)
 		);
-	} else if (updates % difficulty === 0 && level == 2) {
+	} else if (level == 2) {
 		Math.random() < 0.5
 			? objectArray.push(
 					new Objects(
@@ -482,7 +516,7 @@ function createObjects() {
 						airplaneR
 					)
 			  );
-	} else if (updates % difficulty === 0 && level == 3) {
+	} else if (level == 3) {
 		objectArray.push(
 			new Objects(
 				calcRandomNum(0, canvas.width),
@@ -494,7 +528,7 @@ function createObjects() {
 				asteroid
 			)
 		);
-	} else if (updates % difficulty === 0 && level == 4) {
+	} else if (level == 4) {
 		objectArray.push(
 			new Objects(
 				calcRandomNum(0, canvas.width),
@@ -506,7 +540,7 @@ function createObjects() {
 				asteroid
 			)
 		);
-	} else if (updates % difficulty === 0 && level == 5) {
+	} else if (level == 5) {
 		objectArray.push(
 			new Objects(
 				calcRandomNum(0, canvas.width),
@@ -518,9 +552,9 @@ function createObjects() {
 				asteroid
 			)
 		);
-	} else if (updates % difficulty === 0 && level == 6) {
+	} else if (level == 6) {
 		gameMusic1.pause();
-		gameMusic2.play();
+		playMusic(gameMusic2);
 		// left
 		objectArray.push(
 			new Objects(
@@ -545,7 +579,7 @@ function createObjects() {
 				asteroid2
 			)
 		);
-	} else if (updates % difficulty === 0 && level == 7) {
+	} else if (level == 7) {
 		// top
 		objectArray.push(
 			new Objects(
@@ -582,7 +616,7 @@ function createObjects() {
 				asteroid2
 			)
 		);
-	} else if (updates % difficulty === 0 && level == 8) {
+	} else if (level == 8) {
 		// top
 		objectArray.push(
 			new Objects(
@@ -631,7 +665,7 @@ function createObjects() {
 				asteroid3
 			)
 		);
-	} else if (updates % (difficulty + 50) === 0 && level == 9) {
+	} else if (level == 9) {
 		objectArray.push(
 			new Objects(
 				calcRandomNum(0, canvas.width),
@@ -644,7 +678,6 @@ function createObjects() {
 			)
 		);
 	} else if (
-		updates % difficulty === 0 &&
 		level == 10 &&
 		endbossArr.length < 1
 	) {
@@ -664,7 +697,10 @@ function createObjects() {
 
 // create new levels
 function levels() {
-	if (updates % 1300 == 0 && level <= 10) {
+	levelTime += dt * FRAME_MS;
+	if (levelTime < LEVEL_MS) return;
+	levelTime -= LEVEL_MS;
+	if (level <= 10) {
 		level++;
 		newLevel = true;
 		difficulty -= 10;
@@ -674,16 +710,31 @@ function levels() {
 		}, 1500);
 		if (shield < 200) shield += 20;
 	}
-	if (updates % 1300 == 0 && level == 11) {
+	if (level == 11) {
 		newLevel = false;
 		objectArray = [];
 		enemyArr = [];
 	}
 }
 
+// pause() during a pending play() rejects with an AbortError, which is expected
+function playMusic(music) {
+	music.play().catch((err) => {
+		if (err.name !== "AbortError") throw err;
+	});
+}
+
+function stopMusic() {
+	[gameMusic1, gameMusic2].forEach((music) => {
+		music.pause();
+		music.currentTime = 0;
+	});
+}
+
 // gameover
 function gameOver() {
 	cancelAnimationFrame(animationId);
+	stopMusic();
 	canvas.classList.remove("active");
 	endScreen.classList.add("active");
 	highScoreEntry.classList.add("active");
@@ -701,6 +752,7 @@ function gameOver() {
 // win
 function winGame() {
 	cancelAnimationFrame(animationId);
+	stopMusic();
 	win.classList.remove("active");
 	canvas.classList.remove("active");
 	endScreen.classList.add("active");
@@ -741,11 +793,16 @@ function createHighscoreEntry(
 	shotsFired
 ) {
 	const playerHighScore = document.createElement("li");
-	playerHighScore.innerHTML = `<span class="upperCase">${scoreName}</span><span class=""> ${score}</span>${
+	// the name is typed by the player, so it goes in as text, never as HTML
+	const nameSpan = document.createElement("span");
+	nameSpan.className = "upperCase";
+	nameSpan.textContent = scoreName;
+	playerHighScore.appendChild(nameSpan);
+	playerHighScore.insertAdjacentHTML("beforeend", `<span class=""> ${score}</span>${
 		efficiency !== undefined && !isNaN(efficiency)
 			? `<span class="more"> ${efficiency} %<div class="tooltip"><p>Hits: ${hitTargets}</p><p>Shots: ${shotsFired}</p></div></span>`
 			: ""
-	}`;
+	}`);
 	el.appendChild(playerHighScore);
 }
 
@@ -755,7 +812,6 @@ function createTop3(el, highscoreArr) {
 		(score1, score2) => score2.playerScore - score1.playerScore
 	);
 	for (let i = 0; i < 10; i++) {
-		console.log(highscoreArr[i]);
 		if (highscoreArr[i]) {
 			createHighscoreEntry(
 				el,
@@ -780,7 +836,6 @@ submitBtn.onclick = () => {
 function reset() {
 	spaceship.x = canvas.width / 2 - spaceship.w / 2;
 	spaceship.y = canvas.height / 2 - spaceship.h / 2;
-	updates = 0;
 	level = 1;
 	difficulty = 100;
 	shield = 200;
@@ -795,6 +850,16 @@ function reset() {
 	weaponArr = [];
 	enemyArr = [];
 	explosionArr = [];
+	endbossArr = [];
+	endbossHits = 0;
+	won = false;
+	shotsFired = 0;
+	hitTargets = 0;
+	newLevel = false;
+	textAlpha = 1;
+	levelTime = 0;
+	spawnTime = 0;
+	lastFrameTime = null;
 	submitBtn.style.display = "inline";
 }
 
@@ -807,8 +872,9 @@ function start() {
 	canvas.classList.add("active");
 	canvas.width = window.innerWidth;
 	canvas.height = window.innerHeight;
-	updateCanvas();
-	gameMusic1.play();
+	animationId = requestAnimationFrame(updateCanvas);
+	stopMusic();
+	playMusic(gameMusic1);
 }
 // start the game
 function startGame() {
@@ -816,8 +882,8 @@ function startGame() {
 	start();
 }
 
-// shooting on mouseclick
-addEventListener("click", (event) => {
+// shooting on mouseclick, only on the canvas so menu clicks are no shots
+canvas.addEventListener("click", (event) => {
 	shotsFired++;
 	spaceshipLaser.play();
 	const angle = Math.atan2(
@@ -838,31 +904,27 @@ addEventListener("click", (event) => {
 	weaponArr.push(weapon);
 });
 
-// removes weapons from array if they are out of screen bounds
+function isOnScreen(item) {
+	return (
+		item.x >= 0 &&
+		item.x <= canvas.width &&
+		item.y >= 0 &&
+		item.y <= canvas.height
+	);
+}
+
+// removes hit items, faded items and weapons out of screen bounds.
+// The collision loops only mark hits as dead, because removing items from an
+// array while looping over it skips the next item.
 function deleteItems() {
-	weaponArr.forEach((weapon, index) => {
-		if (
-			weapon.alpha < 0.1 ||
-			weapon.x > canvas.width ||
-			weapon.x < 0 ||
-			weapon.y > canvas.height ||
-			weapon.y < 0
-		)
-			weaponArr.splice(index, 1);
-	});
-	enemyArr.forEach((weapon, index) => {
-		if (weapon.alpha < 0.05) enemyArr.splice(index, 1);
-	});
-	explosionArr.forEach((explosion, index) => {
-		if (
-			explosion.exAlpha < 0.1 ||
-			explosion.x > canvas.width ||
-			explosion.x < 0 ||
-			explosion.y > canvas.height ||
-			explosion.y < 0
-		)
-			explosionArr.splice(index, 1);
-	});
+	weaponArr = weaponArr.filter(
+		(weapon) => !weapon.dead && weapon.alpha >= 0.1 && isOnScreen(weapon)
+	);
+	enemyArr = enemyArr.filter((weapon) => !weapon.dead && weapon.alpha >= 0.05);
+	explosionArr = explosionArr.filter(
+		(explosion) => explosion.exAlpha >= 0.1 && isOnScreen(explosion)
+	);
+	objectArray = objectArray.filter((object) => !object.dead);
 }
 
 // detects circle-circle collisions
@@ -871,8 +933,12 @@ function hitCircles(x1, x2, y1, y2, r1, r2) {
 }
 
 // update canvas
-function updateCanvas() {
-	updates++;
+function updateCanvas(now) {
+	dt =
+		lastFrameTime === null
+			? 1
+			: Math.min(Math.max((now - lastFrameTime) / FRAME_MS, 0), MAX_DT);
+	lastFrameTime = now;
 	ctx.clearRect(0, 0, canvas.width, canvas.height);
 
 	levels();
@@ -888,7 +954,7 @@ function updateCanvas() {
 	}
 
 	// enemy weapon - spaceship collisions
-	enemyArr.forEach((enemy, index) => {
+	enemyArr.forEach((enemy) => {
 		enemy.drawEnemyWeapon();
 		if (
 			hitCircles(
@@ -909,17 +975,19 @@ function updateCanvas() {
 				);
 			}
 			hit.play();
-			enemyArr.splice(index, 1);
+			enemy.dead = true;
 			shield -= 50;
 			score -= 50;
 		}
 	});
 
 	// weapon - weapon collisions
-	weaponArr.forEach((weapon, weaponIndex) => {
+	weaponArr.forEach((weapon) => {
 		weapon.draw();
-		enemyArr.forEach((enemyWeapon, index) => {
+		enemyArr.forEach((enemyWeapon) => {
 			if (
+				!weapon.dead &&
+				!enemyWeapon.dead &&
 				hitCircles(enemyWeapon.x, weapon.x, enemyWeapon.y, weapon.y, 18, 18)
 			) {
 				for (let i = 0; i <= 10; i++) {
@@ -933,8 +1001,8 @@ function updateCanvas() {
 				hit.play();
 				score += 20;
 				hitTargets++;
-				enemyArr.splice(index, 1);
-				weaponArr.splice(weaponIndex, 1);
+				enemyWeapon.dead = true;
+				weapon.dead = true;
 			}
 		});
 	});
@@ -942,8 +1010,11 @@ function updateCanvas() {
 	endbossArr.forEach((boss) => {
 		boss.draw();
 		boss.shoot();
-		weaponArr.forEach((weapon, weaponIndex) => {
-			if (hitCircles(weapon.x, boss.x, weapon.y, boss.y, 15, boss.w / 2)) {
+		weaponArr.forEach((weapon) => {
+			if (
+				!weapon.dead &&
+				hitCircles(weapon.x, boss.centerX(), weapon.y, boss.centerY(), 15, boss.w / 2)
+			) {
 				endbossHits++;
 				for (let i = 0; i <= 10; i++) {
 					explosionArr.push(
@@ -953,10 +1024,12 @@ function updateCanvas() {
 						})
 					);
 				}
-				weaponArr.splice(weaponIndex, 1);
+				weapon.dead = true;
 			}
-			enemyArr.forEach((enemyWeapon, index) => {
+			enemyArr.forEach((enemyWeapon) => {
 				if (
+					!weapon.dead &&
+					!enemyWeapon.dead &&
 					hitCircles(enemyWeapon.x, weapon.x, enemyWeapon.y, weapon.y, 18, 18)
 				) {
 					for (let i = 0; i <= 10; i++) {
@@ -968,8 +1041,8 @@ function updateCanvas() {
 						);
 					}
 					hit.play();
-					enemyArr.splice(index, 1);
-					weaponArr.splice(weaponIndex, 1);
+					enemyWeapon.dead = true;
+					weapon.dead = true;
 				}
 			});
 			explosionArr.forEach((explosion) => {
@@ -987,13 +1060,18 @@ function updateCanvas() {
 				);
 			}
 			objectArray = [];
-			win.classList.add("active");
-			setTimeout(() => {
-				objectArray = [];
-			}, 2500);
-			setTimeout(() => {
-				winGame(), (score += 3000);
-			}, 3500);
+			// this block runs every frame from now on, so schedule the win only once
+			if (!won) {
+				won = true;
+				win.classList.add("active");
+				setTimeout(() => {
+					objectArray = [];
+				}, 2500);
+				setTimeout(() => {
+					score += 3000;
+					winGame();
+				}, 3500);
+			}
 		}
 		explosionArr.forEach((explosion) => {
 			explosion.draw();
@@ -1001,36 +1079,37 @@ function updateCanvas() {
 	});
 
 	// object - spaceship collisions
-	objectArray.forEach((object, objIndex) => {
+	objectArray.forEach((object) => {
 		object.draw();
 
 		if (
 			hitCircles(
 				spaceship.x + spaceship.w / 2,
-				object.x,
+				object.centerX(),
 				spaceship.y + spaceship.h / 2,
-				object.y,
+				object.centerY(),
 				58,
 				object.w / 2
 			)
 		) {
 			for (let i = 0; i <= 10; i++) {
 				explosionArr.push(
-					new Explosion(object.x + object.w / 2, object.y + object.h / 2, 3, {
+					new Explosion(object.centerX(), object.centerY(), 3, {
 						x: Math.random() - 0.5,
 						y: Math.random() - 0.5,
 					})
 				);
 			}
 			hit.play();
-			objectArray.splice(objIndex, 1);
+			object.dead = true;
 			shield -= 30;
 			score -= 300;
 		}
 		// object - weapon collisions
-		weaponArr.forEach((weapon, weaponIndex) => {
+		weaponArr.forEach((weapon) => {
+			if (object.dead || weapon.dead) return;
 			if (
-				hitCircles(weapon.x, object.x, weapon.y, object.y, 10, object.w / 2) &&
+				hitCircles(weapon.x, object.centerX(), weapon.y, object.centerY(), 10, object.w / 2) &&
 				level > 2
 			) {
 				for (let i = 0; i <= 10; i++) {
@@ -1042,12 +1121,12 @@ function updateCanvas() {
 					);
 				}
 				hit.play();
-				objectArray.splice(objIndex, 1);
-				weaponArr.splice(weaponIndex, 1);
+				object.dead = true;
+				weapon.dead = true;
 				score += 50;
 				hitTargets++;
 			} else if (
-				hitCircles(weapon.x, object.x, weapon.y, object.y, 3, object.w / 2)
+				hitCircles(weapon.x, object.centerX(), weapon.y, object.centerY(), 3, object.w / 2)
 			) {
 				for (let i = 0; i <= 10; i++) {
 					explosionArr.push(
@@ -1058,8 +1137,8 @@ function updateCanvas() {
 					);
 				}
 				hit.play();
-				objectArray.splice(objIndex, 1);
-				weaponArr.splice(weaponIndex, 1);
+				object.dead = true;
+				weapon.dead = true;
 				score -= 150;
 			}
 		});
@@ -1071,28 +1150,31 @@ function updateCanvas() {
 		object.score();
 	});
 
-	dispalyStats();
+	displayStats();
 
 	animationId = requestAnimationFrame(updateCanvas);
 	// GAME OVER
-	if (shield <= 0) {
+	if (shield <= 0 && !won) {
 		gameOver();
 	}
 }
 // control spaceship movement
 document.addEventListener("keydown", (event) => {
-	switch (event.keyCode) {
-		case 37: // LEFT
+	switch (event.key) {
+		case "ArrowLeft":
 			spaceship.x = spaceship.x - spaceship.velocity.x;
 			break;
-		case 38: // UP
+		case "ArrowUp":
 			spaceship.y = spaceship.y - spaceship.velocity.y;
 			break;
-		case 39: // RIGHT
+		case "ArrowRight":
 			spaceship.x = spaceship.x + spaceship.velocity.x;
 			break;
-		case 40: // DOWN
+		case "ArrowDown":
 			spaceship.y = spaceship.y + spaceship.velocity.y;
 			break;
 	}
+	// keep the spaceship on screen
+	spaceship.x = Math.min(Math.max(spaceship.x, 0), canvas.width - spaceship.w);
+	spaceship.y = Math.min(Math.max(spaceship.y, 0), canvas.height - spaceship.h);
 });
