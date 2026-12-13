@@ -201,28 +201,24 @@ const background = {
 	img: backgroundImg,
 	y: 0,
 	speed: 1.3,
+	tileHeight: function () {
+		return this.img.height * scaleToFit(this.img);
+	},
 	move: function () {
-		this.y += this.speed * dt;
-		this.y %= canvas.height;
+		// wrap at the tile height, so the next tile lines up without a jump
+		this.y = (this.y + this.speed * dt) % this.tileHeight();
 	},
 	draw: function () {
+		if (!this.img.naturalWidth) return;
 		this.move();
-		let factor = scaleToFit(this.img);
-		this.speed < 0
-			? ctx.drawImage(
-					this.img,
-					0,
-					this.y + canvas.height,
-					this.img.width * factor,
-					this.img.height * factor
-			  )
-			: ctx.drawImage(
-					this.img,
-					0,
-					this.y - canvas.height,
-					this.img.width * factor,
-					this.img.height * factor
-			  );
+		const w = this.img.width * scaleToFit(this.img);
+		const h = this.tileHeight();
+		// stack tiles from above the top edge down to the bottom edge, so the
+		// sky never shows an empty gap while it scrolls
+		const offset = ((this.y % h) + h) % h;
+		for (let y = offset - h; y < canvas.height; y += h) {
+			ctx.drawImage(this.img, 0, y, w, h);
+		}
 	},
 };
 
@@ -430,6 +426,8 @@ class Weapon {
 	}
 }
 
+// explosions used to move once per object on screen, about 8 times per frame
+const EXPLOSION_SPEED = 8;
 class Explosion {
 	constructor(x, y, r, velocity) {
 		this.x = x;
@@ -451,9 +449,9 @@ class Explosion {
 	}
 
 	move() {
-		this.x = this.x + this.velocity.x * dt;
-		this.y = this.y + this.velocity.y * dt;
-		this.exAlpha -= 0.002 * dt;
+		this.x = this.x + this.velocity.x * EXPLOSION_SPEED * dt;
+		this.y = this.y + this.velocity.y * EXPLOSION_SPEED * dt;
+		this.exAlpha -= 0.002 * EXPLOSION_SPEED * dt;
 	}
 
 	draw() {
@@ -860,6 +858,7 @@ function reset() {
 	levelTime = 0;
 	spawnTime = 0;
 	lastFrameTime = null;
+	resetBombs();
 	submitBtn.style.display = "inline";
 }
 
@@ -1045,19 +1044,19 @@ function updateCanvas(now) {
 					weapon.dead = true;
 				}
 			});
-			explosionArr.forEach((explosion) => {
-				explosion.draw();
-			});
 		});
 
 		if (endbossHits >= 10) {
-			for (let i = 0; i <= 10; i++) {
-				explosionArr.push(
-					new Explosion(boss.x + boss.w / 2, boss.y + boss.h / 2, 3, {
-						x: Math.random() - 0.5,
-						y: Math.random() - 0.5,
-					})
-				);
+			// the boss keeps burning until winGame, about 30 bursts per second
+			if (Math.random() < dt / 2) {
+				for (let i = 0; i <= 10; i++) {
+					explosionArr.push(
+						new Explosion(boss.x + boss.w / 2, boss.y + boss.h / 2, 3, {
+							x: Math.random() - 0.5,
+							y: Math.random() - 0.5,
+						})
+					);
+				}
 			}
 			objectArray = [];
 			// this block runs every frame from now on, so schedule the win only once
@@ -1073,9 +1072,6 @@ function updateCanvas(now) {
 				}, 3500);
 			}
 		}
-		explosionArr.forEach((explosion) => {
-			explosion.draw();
-		});
 	});
 
 	// object - spaceship collisions
@@ -1143,11 +1139,15 @@ function updateCanvas(now) {
 			}
 		});
 
-		explosionArr.forEach((explosion) => {
-			explosion.draw();
-		});
-
 		object.score();
+	});
+
+	updateBombs();
+
+	// draw explosions once per frame, so their speed doesn't depend on how many
+	// objects are on screen
+	explosionArr.forEach((explosion) => {
+		explosion.draw();
 	});
 
 	displayStats();
